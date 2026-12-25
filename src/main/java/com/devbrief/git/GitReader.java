@@ -7,6 +7,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
 import org.eclipse.jgit.diff.Edit;
@@ -144,6 +146,44 @@ public final class GitReader implements AutoCloseable {
             case DELETE -> ChangeType.DELETED;
             case MODIFY, RENAME -> ChangeType.MODIFIED;
         };
+    }
+
+    /**
+     * Reads up to {@code count} recent commits reachable from {@code HEAD}, newest first.
+     *
+     * @param count maximum number of commits to return
+     * @return list of {@link CommitInfo} DTOs, or an empty list if there are no commits yet
+     */
+    public List<CommitInfo> getRecentCommits(int count) {
+        if (count <= 0) {
+            return List.of();
+        }
+
+        try {
+            if (repository.resolve(Constants.HEAD) == null) {
+                return List.of();
+            }
+
+            List<CommitInfo> commits = new ArrayList<>();
+            Iterable<RevCommit> log = Git.wrap(repository)
+                    .log()
+                    .setMaxCount(count)
+                    .call();
+
+            for (RevCommit commit : log) {
+                String message = commit.getFullMessage().strip();
+                String author = commit.getAuthorIdent() != null
+                        ? commit.getAuthorIdent().getName()
+                        : "";
+                long timestamp = commit.getCommitTime();
+                commits.add(new CommitInfo(message, author, timestamp));
+            }
+            return List.copyOf(commits);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to read commit history.", e);
+        } catch (GitAPIException e) {
+            throw new IllegalStateException("Failed to read commit history.", e);
+        }
     }
 
     @Override
